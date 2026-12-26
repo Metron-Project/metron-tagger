@@ -213,7 +213,7 @@ directory = "test-results/coverage"
 [tool.coverage.run]
 source = ["metrontagger"]
 branch = true
-concurrency = ["multiprocessing"]
+concurrency = ["thread"]
 omit = [
   ".git/*",
   ".mypy_cache/*",

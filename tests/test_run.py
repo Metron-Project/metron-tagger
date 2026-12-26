@@ -30,17 +30,16 @@ from tests.fakes import create_cover_page, with_malformed_xml
             False,  # Value doesn't matter when has_metadata is False
             None,
         ),
-        # TODO: Need to mock the comic name, so the return message is correct.
-        # (
-        #     True,
-        #     False,
-        #     "Could not write metadata to test_comic.cbz",
-        # ),
+        (
+            True,
+            False,
+            "Could not write metadata to test_comic.cbz",
+        ),
     ],
     ids=[
         "happy_path_metadata_exists_write_success",
         "edge_case_no_metadata",
-        # "error_case_write_fails",
+        "error_case_write_fails",
     ],
 )
 def test__update_ci_xml(
@@ -55,8 +54,9 @@ def test__update_ci_xml(
     comic_path = str(tmp_path / "test_comic.cbz")
     file_list = [DuplicateIssue(comic_path, [1])]
 
-    mock_comic = Mock(spec=Comic)
-    mock_comic.path = comic_path  # Set path for accurate logging
+    mock_comic = MagicMock(spec=Comic)
+    # The comic's name, for accurate logging
+    mock_comic.configure_mock(**{"__str__.return_value": "test_comic.cbz"})
     mock_comic.has_metadata.return_value = has_metadata
     mock_comic.write_metadata.return_value = write_success
     if has_metadata:

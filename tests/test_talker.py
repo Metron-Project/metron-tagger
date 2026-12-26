@@ -6,7 +6,7 @@ from unittest.mock import ANY, Mock, patch
 
 import pytest
 from darkseid.comic import MetadataFormat
-from darkseid.metadata import Metadata, Series
+from darkseid.metadata import InfoSources, Metadata, Series
 from mokkari.exceptions import ApiError
 from mokkari.rate_limit import HeaderPacedRateLimiter
 
@@ -46,7 +46,7 @@ def sample_path():
 def create_mock_metadata():
     """Create a mock Metadata object."""
     md = Mock(spec=Metadata, is_empty=False)
-    md.info_source = [Mock(name="metron", id_=123)]
+    md.info_source = [InfoSources("Metron", 123)]
     md.notes = Mock()
     md.notes.comic_rack = "Tagged with MetronTagger [issue_id:123]"
     md.series = Mock()
@@ -56,12 +56,21 @@ def create_mock_metadata():
 
 
 # MetadataExtractor tests
-# TODO: Need to look into why this test is failing
-# def test_metadata_extractor_get_id_from_metron_info_success():
-#     """Test successful ID extraction from MetronInfo."""
-#     md = create_mock_metadata()
-#     result = MetadataExtractor.get_id_from_metron_info(md)
-#     assert result == (InfoSource.METRON, 123)
+@pytest.mark.parametrize(
+    ("sources", "expected"),
+    [
+        ([InfoSources("Metron", 123)], (InfoSource.METRON, 123)),
+        ([InfoSources("Comic Vine", 456)], (InfoSource.COMIC_VINE, 456)),
+        ([InfoSources("Other", 1), InfoSources("Metron", 123)], (InfoSource.METRON, 123)),
+        ([InfoSources("Other", 1)], None),
+    ],
+    ids=["metron", "comic_vine", "skips_unknown_source", "only_unknown_source"],
+)
+def test_metadata_extractor_get_id_from_metron_info(sources, expected):
+    """The ID comes from the first source that can be searched online."""
+    md = create_mock_metadata()
+    md.info_source = sources
+    assert MetadataExtractor.get_id_from_metron_info(md) == expected
 
 
 def test_metadata_extractor_get_id_from_metron_info_no_sources():

@@ -53,9 +53,6 @@ def mock_image_data():
     return img_buffer.getvalue()
 
 
-# TODO: Need to mock PIL's Image.show(), so we can test that.
-
-
 # DuplicateIssue tests
 def test_duplicate_issue_creation():
     """Test DuplicateIssue creation and basic properties."""
@@ -372,17 +369,24 @@ def test_delete_comic_pages_failure(mock_comic_class):
     assert results["comic1.cbz"] is False
 
 
-# @patch("metrontagger.comics.Comic")
-# def test_delete_comic_pages_exception(mock_comic_class):
-#     """Test page deletion with exception."""
-#     mock_comic_class.side_effect = ComicArchiveError
-#
-#     duplicates_list = [DuplicateIssue("comic1.cbz", [0])]
-#
-#     with patch("metrontagger.ui.questionary"):
-#         results = Duplicates.delete_comic_pages(duplicates_list)
-#
-#     assert results["comic1.cbz"] is False
+@patch("metrontagger.comics.Comic")
+def test_delete_comic_pages_error(mock_comic_class):
+    """An error removing pages is reported, and the comics after it are still done."""
+    mock_comic_class.return_value.remove_pages.side_effect = [OSError("disk full"), True]
+    duplicates_list = [DuplicateIssue("comic1.cbz", [1]), DuplicateIssue("comic2.cbz", [1])]
+
+    with patch("metrontagger.duplicates.UIPresenter.print_error") as mock_error:
+        results = Duplicates.delete_comic_pages(duplicates_list)
+
+    assert results == {"comic1.cbz": False, "comic2.cbz": True}
+    mock_error.assert_called_once()
+    assert "disk full" in mock_error.call_args.args[0]
+
+
+@patch("metrontagger.comics.Comic", side_effect=ComicArchiveError)
+def test_delete_comic_pages_invalid_comic(mock_comic_class):  # noqa: ARG001
+    """A comic that can't be opened has no result."""
+    assert Duplicates.delete_comic_pages([DuplicateIssue("comic1.cbz", [1])]) == {}
 
 
 def test_delete_comic_pages_empty_list():
@@ -410,18 +414,45 @@ def test_show_image_no_pages():
     assert result is False
 
 
-# @patch("metrontagger.comics.Comic")
-# def test_show_image_exception(mock_comic_class):
-#     """Test image display with exception."""
-#     mock_comic = Mock()
-#     mock_comic.get_page.side_effect = Exception("Page error")
-#     mock_comic_class.return_value = mock_comic
-#
-#     duplicate_issue = DuplicateIssue("comic1.cbz", [0])
-#
-#     with patch("metrontagger.ui.questionary"):
-#         result = Duplicates.show_image(duplicate_issue)
-#         assert result is False
+@patch("metrontagger.comics.Comic")
+def test_show_image_success(mock_comic_class, mock_image_data):
+    """The issue's first page is opened in the image viewer."""
+    get_page = mock_comic_class.return_value.get_page
+    get_page.return_value = mock_image_data
+
+    with patch.object(Image.Image, "show") as mock_show:
+        assert Duplicates.show_image(DuplicateIssue("comic1.cbz", [3, 5])) is True
+
+    get_page.assert_called_once_with(3)
+    mock_show.assert_called_once_with()
+
+
+@patch("metrontagger.comics.Comic")
+def test_show_image_page_read_error(mock_comic_class):
+    """A page that can't be read isn't shown."""
+    mock_comic_class.return_value.get_page.side_effect = OSError("Page error")
+
+    assert Duplicates.show_image(DuplicateIssue("comic1.cbz", [3])) is False
+
+
+@patch("metrontagger.comics.Comic")
+def test_show_image_invalid_image(mock_comic_class):
+    """The user is told about a page that isn't a usable image."""
+    mock_comic_class.return_value.get_page.return_value = b"not an image"
+
+    with patch("metrontagger.duplicates.UIPresenter.print_warning") as mock_warning:
+        assert Duplicates.show_image(DuplicateIssue("comic1.cbz", [3])) is False
+
+    mock_warning.assert_called_once_with("Unable to show image from comic1.cbz.")
+
+
+@patch("metrontagger.comics.Comic")
+def test_show_image_viewer_error(mock_comic_class, mock_image_data):
+    """An unexpected error from the image viewer doesn't stop the review."""
+    mock_comic_class.return_value.get_page.return_value = mock_image_data
+
+    with patch.object(Image.Image, "show", side_effect=RuntimeError("no viewer")):
+        assert Duplicates.show_image(DuplicateIssue("comic1.cbz", [3])) is False
 
 
 # Statistics tests
@@ -506,33 +537,6 @@ def test_full_duplicate_detection_workflow(mock_comic_class, mock_image_data):
         assert stats["total_pages"] == 2
         assert stats["duplicate_pages"] == 2
         assert stats["unique_duplicate_hashes"] == 1
-
-
-# Error handling tests
-# @patch("metrontagger.comics.Comic")
-# def test_generate_page_hashes_with_unwritable_comic(mock_comic_class, sample_files):
-#     """Test handling of unwritable comics."""
-#     mock_comic = Mock()
-#     mock_comic.is_writable.return_value = False
-#     mock_comic_class.return_value = mock_comic
-#
-#     duplicates = Duplicates(sample_files)
-#
-#     with patch("metrontagger.duplicates.tqdm", side_effect=lambda x, **kwargs: x):
-#         hashes = list(duplicates._generate_page_hashes())
-#         assert not hashes
-
-
-# @patch("metrontagger.comics.Comic")
-# def test_generate_page_hashes_with_comic_exception(mock_comic_class, sample_files):
-#     """Test handling of exceptions during comic processing."""
-#     mock_comic_class.side_effect = Exception("Comic creation failed")
-#
-#     duplicates = Duplicates(sample_files)
-#
-#     with patch("metrontagger.duplicates.tqdm", side_effect=lambda x, **kwargs: x):
-#         hashes = list(duplicates._generate_page_hashes())
-#         assert not hashes
 
 
 # Quick mode tests
