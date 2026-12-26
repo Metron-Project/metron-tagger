@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from argparse import Namespace
 
     from darkseid.comic import Comic
+    from darkseid.metadata import ImageMetadata
 
     from metrontagger.settings import MetronTaggerSettings
 
@@ -49,6 +50,44 @@ def _add_migration_note(md: Metadata) -> None:
         md.notes = Notes(metron_info=migration_note())
     elif not md.notes.metron_info:
         md.notes.metron_info = migration_note()
+
+
+def _default_pages(count: int) -> list[ImageMetadata]:
+    """Return a page list for `count` pages, with only the front cover marked."""
+    md = Metadata()
+    md.set_default_page_list(count)
+    return md.pages
+
+
+def _pages_after_removal(
+    pages: list[ImageMetadata], removed: list[int], count: int
+) -> list[ImageMetadata]:
+    """Drop the removed pages from a page list and renumber the rest.
+
+    The remaining pages keep their details, such as their type and bookmark.
+
+    Args:
+        pages: The page list from before the pages were removed.
+        removed: The indices of the removed pages.
+        count: How many pages the comic has now.
+
+    Returns:
+        The new page list, or a default one if `pages` doesn't describe the comic's pages.
+    """
+    kept: list[ImageMetadata] = []
+    for page in pages:
+        try:
+            index = int(page.get("Image", ""))
+        except ValueError:
+            return _default_pages(count)
+        if index not in removed:
+            new_page = page.copy()
+            new_page["Image"] = index - sum(r < index for r in removed)
+            kept.append(new_page)
+
+    if sorted(int(page.get("Image", -1)) for page in kept) != list(range(count)):
+        return _default_pages(count)
+    return kept
 
 
 class Runner:
@@ -292,11 +331,32 @@ class Runner:
                 UIPresenter.print_error(f"Failed to remove {names} from '{path.name}'")
 
     @staticmethod
-    def _update_ci_xml(file_list: list[DuplicateIssue]) -> None:
-        """Reset the ComicInfo page list of comics that had duplicate pages removed.
+    def _read_page_lists(file_list: list[DuplicateIssue]) -> dict[str, list[ImageMetadata]]:
+        """Read the ComicInfo page lists of comics about to have pages removed.
+
+        This has to be done first: darkseid discards a page list that doesn't match the
+        number of pages in the comic.
+
+        Returns:
+            The page lists by comic path, leaving out comics without a readable ComicInfo.
+        """
+        page_lists: dict[str, list[ImageMetadata]] = {}
+        for item in file_list:
+            if (comic := open_comic(item.path_, report=False)) is None:
+                continue
+            for _, md in iter_metadata(comic, [MetadataFormat.COMIC_INFO]):
+                page_lists[item.path_] = md.pages
+        return page_lists
+
+    @staticmethod
+    def _update_ci_xml(
+        file_list: list[DuplicateIssue], page_lists: dict[str, list[ImageMetadata]]
+    ) -> None:
+        """Update the ComicInfo page list of comics that had duplicate pages removed.
 
         Args:
-            file_list: The DuplicateIssue objects for the processed comics.
+            file_list: The DuplicateIssue objects for the comics pages were removed from.
+            page_lists: The comics' page lists from before that (see `_read_page_lists`).
         """
         for item in tqdm(file_list):
             if (comic := open_comic(item.path_)) is None:
@@ -311,9 +371,11 @@ class Runner:
                     )
                     continue
                 _, md = read
-                new_md = Metadata()
-                new_md.set_default_page_list(comic.get_number_of_pages())
-                md.overlay(new_md)
+                md.pages = _pages_after_removal(
+                    page_lists.get(item.path_, []),
+                    item.pages_index,
+                    comic.get_number_of_pages(),
+                )
                 if not comic.write_metadata(md, MetadataFormat.COMIC_INFO):
                     LOGGER.error("Could not write metadata to %s", comic)
 
@@ -352,13 +414,18 @@ class Runner:
 
     def _write_duplicate_changes(
         self: Runner, dup_objs: Duplicates, duplicates_lst: list[DuplicateIssue]
-    ) -> None:
-        """Delete the selected pages and print before/after summaries."""
+    ) -> list[DuplicateIssue]:
+        """Delete the selected pages and print before/after summaries.
+
+        Returns:
+            The comics whose pages were removed, leaving out any that failed.
+        """
         DuplicatesPresenter.print_pre_processing_summary(duplicates_lst)
         # Records each successfully processed comic's new size.
         results = dup_objs.delete_comic_pages(duplicates_lst)
         DuplicatesPresenter.print_post_processing_summary(duplicates_lst, results)
         DuplicatesPresenter.print_statistics(dup_objs.get_statistics())
+        return [item for item in duplicates_lst if results.get(item.path_)]
 
     def _remove_duplicates(
         self: Runner, file_list: list[Path], *, quick: bool = False
@@ -369,6 +436,8 @@ class Runner:
             file_list: The comic archive file paths to check for duplicates.
             quick: If True, only scan the first 3 interior pages and last 3 pages of each comic.
         """
+        changed: list[DuplicateIssue] = []
+        page_lists: dict[str, list[ImageMetadata]] = {}
         with Duplicates(file_list, quick=quick) as dup_objs:
             distinct_hashes = dup_objs.get_distinct_hashes()
             if not questionary.confirm(
@@ -381,19 +450,21 @@ class Runner:
                 duplicates_lst
                 and questionary.confirm("Do want to write your changes to the comics?").ask()
             ):
-                self._write_duplicate_changes(dup_objs, duplicates_lst)
+                if self.args.comicinfo:
+                    page_lists = self._read_page_lists(duplicates_lst)
+                changed = self._write_duplicate_changes(dup_objs, duplicates_lst)
             else:
                 UIPresenter.print_success("No duplicate page changes to write.")
 
         # Ask user if they want to update ComicInfo.xml pages for changes. Not necessary for MetronInfo.xml
         if (
             self.args.comicinfo
-            and duplicates_lst
+            and changed
             and questionary.confirm(
                 "Do you want to update the comic's 'comicinfo.xml' for the changes?",
             ).ask()
         ):
-            self._update_ci_xml(duplicates_lst)
+            self._update_ci_xml(changed, page_lists)
 
     def _processing_config(self) -> ProcessingConfig:
         """Build the online search options from the parsed arguments."""

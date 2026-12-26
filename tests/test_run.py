@@ -1,16 +1,17 @@
 import io
 import tarfile
+import zipfile
 from argparse import ArgumentParser
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 from darkseid.comic import Comic, ComicArchiveError, MetadataFormat
-from darkseid.metadata import Metadata, Notes
+from darkseid.metadata import ImageMetadata, Metadata, Notes
 from darkseid.validate import SchemaVersion
 
 from metrontagger.duplicates import DuplicateIssue
-from metrontagger.run import Runner, _add_migration_note
+from metrontagger.run import Runner, _add_migration_note, _pages_after_removal
 from metrontagger.search import ProcessingConfig
 from metrontagger.settings import MetronTaggerSettings
 from tests.fakes import create_cover_page, with_malformed_xml
@@ -65,7 +66,7 @@ def test__update_ci_xml(
 
     # Act
     with caplog.at_level("ERROR"):  # Capture log messages at ERROR level
-        Runner._update_ci_xml(file_list)
+        Runner._update_ci_xml(file_list, {})
 
     # Assert
     assert mock_comic.write_metadata.called is has_metadata
@@ -83,7 +84,7 @@ def test__update_ci_xml_keeps_malformed_comic_info(
     with_malformed_xml(fake_comic, "ComicInfo.xml")
     before = fake_comic.read_bytes()
 
-    Runner._update_ci_xml([DuplicateIssue(str(fake_comic), [1])])
+    Runner._update_ci_xml([DuplicateIssue(str(fake_comic), [1])], {})
 
     assert fake_comic.read_bytes() == before
     assert "Unable to read ComicInfo.xml" in "\n".join(output)
@@ -644,6 +645,150 @@ def test_remove_duplicates_declined_review(
 
     dup_objs.get_comic_list_from_hash.assert_not_called()
     dup_objs.delete_comic_pages.assert_not_called()
+
+
+COMIC_INFO_WITH_PAGES = """<?xml version="1.0"?>
+<ComicInfo>
+  <Series>Aquaman</Series>
+  <Number>1</Number>
+  <PageCount>4</PageCount>
+  <Pages>
+    <Page Image="0" Type="FrontCover" />
+    <Page Image="1" Type="Advertisement" />
+    <Page Image="2" Type="Story" Bookmark="Chapter 1" />
+    <Page Image="3" Type="Letters" />
+  </Pages>
+</ComicInfo>"""
+
+
+def _make_comic_with_pages(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        for i in range(4):
+            zf.writestr(f"{i}.png", create_cover_page())
+        zf.writestr("ComicInfo.xml", COMIC_INFO_WITH_PAGES)
+    return path
+
+
+def _page_details(path: Path) -> list[tuple[int, str | None, str | None]]:
+    pages = Comic(path).read_metadata(CI).pages
+    return [(int(p.get("Image", -1)), p.get("Type"), p.get("Bookmark")) for p in pages]
+
+
+def _run_duplicate_removal(
+    runner: Runner, monkeypatch: pytest.MonkeyPatch, comics: list[Path], *, write: bool
+) -> list[str]:
+    """Pick page 1 of each comic for removal, answering yes to all but maybe the write.
+
+    Returns the questions asked.
+    """
+    asked: list[str] = []
+
+    def confirm(question: str, **_kwargs: object) -> Mock:
+        asked.append(question)
+        return Mock(ask=lambda: write or "write your changes" not in question)
+
+    monkeypatch.setattr("metrontagger.run.questionary.confirm", confirm)
+    monkeypatch.setattr("metrontagger.run.Duplicates.show_image", Mock())
+    monkeypatch.setattr(
+        "metrontagger.run.Duplicates.get_distinct_hashes", lambda _self: ["hash"]
+    )
+    monkeypatch.setattr(
+        "metrontagger.run.Duplicates.get_comic_list_from_hash",
+        lambda _self, _hash: [DuplicateIssue(str(c), [1]) for c in comics],
+    )
+    runner._remove_duplicates(comics)
+    return asked
+
+
+def test_remove_duplicates_keeps_remaining_page_details(
+    parser: ArgumentParser,
+    settings: MetronTaggerSettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pages left keep their type and bookmark, under their new numbers."""
+    comic = _make_comic_with_pages(tmp_path / "a.cbz")
+    runner = _make_runner(parser, settings, str(comic), "--duplicates", "-c")
+
+    _run_duplicate_removal(runner, monkeypatch, [comic], write=True)
+
+    assert Comic(comic).get_number_of_pages() == 3
+    assert _page_details(comic) == [
+        (0, "FrontCover", None),
+        (1, "Story", "Chapter 1"),
+        (2, "Letters", None),
+    ]
+    assert Comic(comic).read_metadata(CI).page_count == 3
+
+
+def test_remove_duplicates_declined_write_leaves_comic_info(
+    parser: ArgumentParser,
+    settings: MetronTaggerSettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If the removal is declined, there's no offer to update ComicInfo.xml for it."""
+    comic = _make_comic_with_pages(tmp_path / "a.cbz")
+    before = comic.read_bytes()
+    runner = _make_runner(parser, settings, str(comic), "--duplicates", "-c")
+
+    asked = _run_duplicate_removal(runner, monkeypatch, [comic], write=False)
+
+    assert not any("comicinfo.xml" in question for question in asked)
+    assert comic.read_bytes() == before
+
+
+def test_remove_duplicates_updates_only_changed_comics(
+    parser: ArgumentParser,
+    settings: MetronTaggerSettings,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A comic whose pages couldn't be removed keeps its ComicInfo.xml as it was."""
+    good = _make_comic_with_pages(tmp_path / "good.cbz")
+    bad = _make_comic_with_pages(tmp_path / "bad.cbz")
+    before = bad.read_bytes()
+    remove_pages = Comic.remove_pages
+    monkeypatch.setattr(
+        Comic,
+        "remove_pages",
+        lambda self, pages: self.path != bad and remove_pages(self, pages),
+    )
+    runner = _make_runner(parser, settings, str(tmp_path), "--duplicates", "-c")
+
+    _run_duplicate_removal(runner, monkeypatch, [good, bad], write=True)
+
+    assert len(_page_details(good)) == 3
+    assert bad.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "pages",
+    [
+        pytest.param([], id="no-page-list"),
+        pytest.param([{"Image": "x"}, {"Image": "1"}, {"Image": "2"}], id="bad-number"),
+        pytest.param([{"Type": "Story"}, {"Image": "1"}, {"Image": "2"}], id="no-number"),
+        pytest.param([{"Image": "0"}, {"Image": "1"}, {"Image": "0"}], id="repeated-page"),
+    ],
+)
+def test_pages_after_removal_falls_back_to_default(pages: list) -> None:
+    """A page list that doesn't describe the comic's pages is replaced."""
+    result = _pages_after_removal(pages, [1], 2)
+
+    assert result == [{"Image": 0, "Type": "FrontCover"}, {"Image": 1}]
+
+
+def test_pages_after_removal_keeps_list_order() -> None:
+    """Several pages can be removed, and the list's own order is kept."""
+    pages = [ImageMetadata(Image=str(i), Bookmark=f"p{i}") for i in (0, 4, 1, 3, 2)]
+
+    result = _pages_after_removal(pages, [3, 1], 3)
+
+    assert result == [
+        {"Image": 0, "Bookmark": "p0"},
+        {"Image": 2, "Bookmark": "p4"},
+        {"Image": 1, "Bookmark": "p2"},
+    ]
 
 
 # --- run() dispatch ----------------------------------------------------------
