@@ -1,5 +1,31 @@
 # 📰 Metron-Tagger News
 
+## v5.4.1
+
+## 🐛 Bug Fixes
+
+- A connection to Metron that drops partway through a response no longer stops
+  the run with a traceback; the error is reported and tagging continues. This
+  was fixed in mokkari 5.4.1. (#311)
+- Removing duplicate pages with `--comicinfo` now keeps the page types,
+  bookmarks and other details of the remaining pages in ComicInfo.xml, instead
+  of resetting them. (#309)
+- Declining to remove duplicate pages no longer leads to being asked to update
+  ComicInfo.xml, which reset its page list. Only comics that had pages removed
+  are updated. (#309)
+- A malformed ComicInfo.xml is now reported and left as it is after duplicate
+  pages are removed, instead of being overwritten with empty metadata. (#304)
+- Steps that run after `--export-to-cbz --delete-original`, such as tagging,
+  renaming and sorting, now use the new CBZ files instead of failing on the
+  deleted originals. (#304)
+
+## 🧰 Maintenance
+
+- Require mokkari 5.4.1 or later and darkseid 10.0.1 or later. (#303, #311)
+- Run lint in CI, and remove ESLint and other unused development tooling. (#305,
+  #306, #308)
+- Internal refactoring and more tests. (#307, #310)
+
 ## v5.4.0
 
 ## 🚀 Features

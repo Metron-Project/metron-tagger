@@ -802,7 +802,7 @@ wheels = [
 
 [[package]]
 name = "metron-tagger"
-version = "5.4.0"
+version = "5.4.1"
 source = { editable = "." }
 default-groups = ["dev", "lint", "test"]
 dependencies = [
