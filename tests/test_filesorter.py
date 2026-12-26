@@ -5,7 +5,7 @@ from shutil import Error as ShutilError
 from unittest.mock import Mock, call, patch
 
 import pytest
-from darkseid.comic import MetadataFormat
+from darkseid.comic import ComicArchiveError, MetadataFormat
 from darkseid.metadata import Metadata
 
 from metrontagger.filesorter import CleanedMetadata, FileSizeInfo, FileSorter, get_file_size_mb
@@ -320,29 +320,25 @@ def test_create_directory_structure_already_exists(file_sorter, tmp_path):
     assert result is True
 
 
-# TODO: Need to figure out how to patch Path's mkdir method
-# @patch('metrontagger.filesorter.questionary')
-# def test_create_directory_structure_permission_error(mock_questionary, file_sorter):
-#     """Test directory structure creation with permission error."""
-#     path = Path("/root/forbidden")
-#
-#     with patch.object(path, 'mkdir', side_effect=PermissionError):
-#         result = file_sorter._create_directory_structure(path)
-#
-#     assert result is False
-#     mock_questionary.print.assert_called_once()
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (PermissionError, "Permission denied creating directory"),
+        (OSError, "Failed to create directory"),
+    ],
+)
+def test_create_directory_structure_error(file_sorter, tmp_path, error, message):
+    """A directory that can't be created is reported."""
+    path = tmp_path / "publisher"
 
+    with (
+        patch.object(Path, "mkdir", side_effect=error),
+        patch("metrontagger.filesorter.UIPresenter.print_error") as mock_error,
+    ):
+        result = file_sorter._create_directory_structure(path)
 
-# @patch('metrontagger.filesorter.questionary')
-# def test_create_directory_structure_os_error(mock_questionary, file_sorter):
-#     """Test directory structure creation with OS error."""
-#     path = Path("/invalid/path")
-#
-#     with patch.object(path, 'mkdir', side_effect=OSError):
-#         result = file_sorter._create_directory_structure(path)
-#
-#     assert result is False
-#     mock_questionary.print.assert_called_once()
+    assert result is False
+    mock_error.assert_called_once_with(f"{message}: {path}")
 
 
 # Test _load_comic_metadata method
@@ -392,14 +388,14 @@ def test_load_comic_metadata_no_metadata(mock_comic_class, file_sorter, mock_com
     assert result is None
 
 
-# @patch("metrontagger.comics.Comic")
-# def test_load_comic_metadata_comic_open_error(mock_comic_class, file_sorter, mock_comic_file):
-#     """Test metadata loading when comic file cannot be opened."""
-#     mock_comic_class.side_effect = Exception("Cannot open comic")
-#
-#     result = file_sorter._load_comic_metadata(mock_comic_file)
-#
-#     assert result is None
+@patch("metrontagger.comics.Comic", side_effect=ComicArchiveError)
+def test_load_comic_metadata_comic_open_error(
+    mock_comic_class,  # noqa: ARG001
+    file_sorter,
+    mock_comic_file,
+):
+    """Test metadata loading when the comic can't be opened."""
+    assert file_sorter._load_comic_metadata(mock_comic_file) is None
 
 
 # Test _validate_metadata_completeness method
