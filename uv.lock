@@ -853,7 +853,7 @@ requires-dist = [
     { name = "comicfn2dict", specifier = ">=0.3.1" },
     { name = "darkseid", specifier = ">=10.0.1" },
     { name = "imagehash", specifier = ">=4.3.2" },
-    { name = "mokkari", specifier = ">=5.4.0" },
+    { name = "mokkari", specifier = ">=5.4.1" },
     { name = "mokkari", extras = ["redis"], marker = "extra == 'redis'", specifier = ">=5.2.0" },
     { name = "pillow-jxl-plugin", marker = "extra == 'jxl'", specifier = ">=1.3.8" },
     { name = "py7zr", marker = "extra == '7zip'", specifier = ">=1.0.0" },
@@ -885,15 +885,15 @@ test = [
 
 [[package]]
 name = "mokkari"
-version = "5.4.0"
+version = "5.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ea/81/cd5e5bf507f754088a54d1142ac9245c934510a7f69e829bbf8ee233dc09/mokkari-5.4.0.tar.gz", hash = "sha256:9c3b30c01aecbb4fa0ad356e9c2fc05a64404d8e831f3df26a1a80409165cc30", size = 166698, upload-time = "2026-12-20T18:49:28.133Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/86/cd/716d7555c690a990f80fdfbc7a1958bd24ca9d2831d60f56e5cbf87cca5a/mokkari-5.4.1.tar.gz", hash = "sha256:2787fcb5b13e219f8d19fae8174dfd3b9109fffd86286c04ca18a9d56e2dbcb5", size = 167315, upload-time = "2026-12-26T16:41:50.775Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/5f/92b80b804f8fec87c545f6e0027028c91112cbd4e49c74c330807a06e384/mokkari-5.4.0-py3-none-any.whl", hash = "sha256:b6efb9d554b3d85596698b94fa4a681c5c253799a62dce7a436ba9a67d97b3fd", size = 115336, upload-time = "2026-12-20T18:49:26.999Z" },
+    { url = "https://files.pythonhosted.org/packages/45/72/3507b899e10f427c6866eefa382e4c910f4727ea104bf8111a7c56769ad5/mokkari-5.4.1-py3-none-any.whl", hash = "sha256:03c89369e1c4a901b62cad54f62f8ecdec38115bde83994df09986181b35a92f", size = 115667, upload-time = "2026-12-26T16:41:49.599Z" },
 ]
 
 [package.optional-dependencies]
