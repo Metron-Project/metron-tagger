@@ -57,12 +57,6 @@ V :=
 version:
 	bin/version.sh $(V)
 
-.PHONY: kill-eslint_d
-## Kill eslint daemon
-## @category Lint
-kill-eslint_d:
-	bin/kill-eslint_d.sh
-
 .PHONY: fix
 ## Fix front and back end lint errors
 ## @category Lint
