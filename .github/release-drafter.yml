@@ -2,40 +2,41 @@ name-template: "v$RESOLVED_VERSION"
 tag-template: "v$RESOLVED_VERSION"
 categories:
   - title: "🚀 Features"
-    labels:
-      - "feature"
-      - "enhancement"
+    semver-increment: "minor"
+    when:
+      labels:
+        - "feature"
+        - "enhancement"
   - title: "🐛 Bug Fixes"
-    labels:
-      - "bug"
-      - "bugfix"
+    semver-increment: "patch"
+    when:
+      labels:
+        - "bug"
+        - "bugfix"
   - title: "🧰 Maintenance"
-    labels:
-      - "chore"
-      - "dependencies"
-      - "documentation"
-exclude-labels:
-  - "bot"
-  - "dependabot"
-  - "ci"
-version-resolver:
-  major:
-    labels:
-      - "major"
-  minor:
-    labels:
-      - "minor"
-      - "feature"
-      - "enhancement"
-  patch:
-    labels:
-      - "patch"
-      - "bug"
-      - "bugfix"
-      - "chore"
-      - "dependencies"
-      - "documentation"
-  default: patch
+    semver-increment: "patch"
+    when:
+      labels:
+        - "chore"
+        - "dependencies"
+        - "documentation"
+  - type: "pre-exclude"
+    when:
+      labels:
+        - "bot"
+        - "dependabot"
+        - "ci"
+  - type: "version-resolver"
+    semver-increment: "major"
+    when:
+      label: "major"
+  - type: "version-resolver"
+    semver-increment: "minor"
+    when:
+      label: "minor"
+  # Used when no other version-resolver category matches.
+  - type: "version-resolver"
+    semver-increment: "patch"
 change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
 template: |
