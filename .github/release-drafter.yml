@@ -36,7 +36,7 @@ version-resolver:
       - "dependencies"
       - "documentation"
   default: patch
-change-template: "- $TITLE @$AUTHOR (#$NUMBER)"
+change-template: "- $CHANGE_TITLE @$CHANGE_AUTHOR ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
 template: |
   ## Changes
