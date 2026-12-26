@@ -29,7 +29,6 @@ eggs/
 env/
 ENV/
 env.bak/
-.eslintcache
 htmlcov/
 .hypothesis/
 .idea
