@@ -59,7 +59,7 @@ def test__update_ci_xml(
     mock_comic.has_metadata.return_value = has_metadata
     mock_comic.write_metadata.return_value = write_success
     if has_metadata:
-        mock_comic.read_metadata.return_value = Metadata()
+        mock_comic.read_metadata.return_value = Metadata(issue="1")
         mock_comic.get_number_of_pages.return_value = 10
     monkeypatch.setattr("metrontagger.comics.Comic", lambda _: mock_comic)
 
@@ -68,10 +68,25 @@ def test__update_ci_xml(
         Runner._update_ci_xml(file_list)
 
     # Assert
+    assert mock_comic.write_metadata.called is has_metadata
     if expected_log_message:
         assert expected_log_message in caplog.text
     else:
         assert "Could not write metadata" not in caplog.text  # Ensure no unexpected error logs
+
+
+def test__update_ci_xml_keeps_malformed_comic_info(
+    fake_comic: Path, fake_metadata: Metadata, output: list[str]
+) -> None:
+    """Malformed ComicInfo.xml is reported and left as it is, not overwritten."""
+    _tag(fake_comic, fake_metadata, CI)
+    with_malformed_xml(fake_comic, "ComicInfo.xml")
+    before = fake_comic.read_bytes()
+
+    Runner._update_ci_xml([DuplicateIssue(str(fake_comic), [1])])
+
+    assert fake_comic.read_bytes() == before
+    assert "Unable to read ComicInfo.xml" in "\n".join(output)
 
 
 def test_migrate_ci_to_mi_skips_invalid_comic(
@@ -258,9 +273,10 @@ def test_export_to_zip_converts_cbt(
     argv = [str(cbt), "-z"] + (["--delete-original"] if delete_original else [])
     runner = _make_runner(parser, settings, *argv)
 
-    runner._export_to_zip([cbt])
+    file_list = runner._export_to_zip([cbt])
 
     cbz = cbt.with_suffix(".cbz")
+    assert file_list == [cbz if delete_original else cbt]
     assert cbz.exists()
     assert Comic(cbz).is_valid_comic()
     assert cbt.exists() is not delete_original
@@ -280,9 +296,57 @@ def test_export_to_zip_reports_failure(
     monkeypatch.setattr("metrontagger.comics.Comic", lambda _: mock_comic)
     runner = _make_runner(parser, settings, str(cbt), "-z", "--delete-original")
 
-    runner._export_to_zip([cbt])
+    assert runner._export_to_zip([cbt]) == [cbt]
 
     assert "Failed to export 'comic.cbt'" in "\n".join(output)
+
+
+def test_export_to_zip_lists_overwritten_cbz_once(
+    parser: ArgumentParser, settings: MetronTaggerSettings, tmp_path: Path
+) -> None:
+    """A cbz that was already in the list isn't listed again for its deleted original."""
+    cbt = _make_cbt(tmp_path / "comic.cbt")
+    cbz = cbt.with_suffix(".cbz")
+    assert Comic(cbt).export_as_zip(cbz)
+    runner = _make_runner(parser, settings, str(tmp_path), "-z", "--delete-original")
+
+    assert runner._export_to_zip([cbt, cbz]) == [cbz]
+
+
+def test_export_to_zip_keeps_path_when_delete_fails(
+    parser: ArgumentParser,
+    settings: MetronTaggerSettings,
+    tmp_path: Path,
+    output: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cbt = _make_cbt(tmp_path / "comic.cbt")
+    runner = _make_runner(parser, settings, str(cbt), "-z", "--delete-original")
+    monkeypatch.setattr(Path, "unlink", Mock(side_effect=PermissionError))
+
+    assert runner._export_to_zip([cbt]) == [cbt]
+    assert "Failed to remove file: comic.cbt." in "\n".join(output)
+
+
+def test_run_uses_exported_cbz_after_deleting_original(
+    parser: ArgumentParser,
+    settings: MetronTaggerSettings,
+    fake_metadata: Metadata,
+    tmp_path: Path,
+    output: list[str],
+) -> None:
+    """Steps after the export work on the new cbz, not the deleted original."""
+    cbt = _make_cbt(tmp_path / "comic.cbt")
+    _tag(cbt, fake_metadata, CI)
+    runner = _make_runner(
+        parser, settings, str(cbt), "-z", "--delete-original", "--validate", "-c"
+    )
+
+    runner.run()
+
+    out = "\n".join(output)
+    assert "'comic.cbz' has a valid ComicInfo" in out
+    assert "is not a valid comic" not in out
 
 
 def test_export_to_zip_skips_invalid_comic(
@@ -619,9 +683,9 @@ def test_run_dispatch_order(
 
         return _record
 
+    monkeypatch.setattr(Runner, "_export_to_zip", recorder("_export_to_zip", [fake_comic]))
     for name in (
         "_comics_with_no_metadata",
-        "_export_to_zip",
         "_delete_metadata",
         "_remove_duplicates",
         "migrate_ci_to_mi",

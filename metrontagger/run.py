@@ -157,15 +157,19 @@ class Runner:
         renamer = self._create_file_renamer()
         return [self._rename_comic(renamer, path) or path for path in file_list]
 
-    def _export_to_zip(self, file_list: list[Path]) -> None:
+    def _export_to_zip(self, file_list: list[Path]) -> list[Path]:
         """Export comic archives to cbz format.
 
         Optionally deletes the original archives when --delete-original is given.
 
         Args:
             file_list: The comic archive file paths to export.
+
+        Returns:
+            The file list with each deleted original's path replaced by its cbz's path.
         """
         UIPresenter.print_title("Exporting to CBZ:")
+        replaced: dict[Path, Path] = {}
         for path in file_list:
             if path.suffix.lower() == ".cbz":
                 UIPresenter.print_warning(
@@ -176,7 +180,8 @@ class Runner:
             if (comic := open_comic(path)) is None:
                 continue
 
-            if not comic.export_as_zip(path.with_suffix(".cbz")):
+            cbz_path = path.with_suffix(".cbz")
+            if not comic.export_as_zip(cbz_path):
                 UIPresenter.print_error(f"Failed to export '{path.name}'")
                 continue
 
@@ -188,6 +193,11 @@ class Runner:
                 except OSError as e:
                     LOGGER.warning("Failed to remove file %s: %s", path.name, e)
                     UIPresenter.print_error(f"Failed to remove file: {path.name}.")
+                else:
+                    replaced[path] = cbz_path
+
+        # The cbz may already be in the list, if the export overwrote an existing one.
+        return list(dict.fromkeys(replaced.get(path, path) for path in file_list))
 
     def _validate_comic_info(
         self: Runner, file_list: list[Path], remove_ci: bool = False
@@ -292,7 +302,14 @@ class Runner:
                 continue
 
             if comic.has_metadata(MetadataFormat.COMIC_INFO):
-                md = comic.read_metadata(MetadataFormat.COMIC_INFO)
+                read = next(iter_metadata(comic, [MetadataFormat.COMIC_INFO]), None)
+                if read is None:
+                    # Writing would replace the unreadable file with an empty one.
+                    UIPresenter.print_error(
+                        f"Unable to read ComicInfo.xml from '{comic}'. Skipping..."
+                    )
+                    continue
+                _, md = read
                 new_md = Metadata()
                 new_md.set_default_page_list(comic.get_number_of_pages())
                 md.overlay(new_md)
@@ -414,7 +431,7 @@ class Runner:
         if self.args.missing:
             self._comics_with_no_metadata(file_list)
         if self.args.export_to_cbz:
-            self._export_to_zip(file_list)
+            file_list = self._export_to_zip(file_list)
         if self.args.delete:
             self._delete_metadata(file_list)
         if self.args.duplicates:
