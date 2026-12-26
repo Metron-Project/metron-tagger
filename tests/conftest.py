@@ -11,7 +11,11 @@ from darkseid.metadata import Credit, Metadata, Publisher, Role, Series
 from metrontagger.options import make_parser
 from metrontagger.settings import MetronTaggerSettings
 from metrontagger.talker import Talker
-from tests.fakes import create_cover_page
+from tests.fakes import (
+    create_cover_page,
+    create_mock_base_issue,
+    create_mock_issue_response,
+)
 
 CONTENT = "blah blah blah"
 
@@ -79,6 +83,15 @@ def fake_tpb(tmp_path_factory: pytest.TempPathFactory) -> Path:
         zf.writestr("cover.jpg", image_data)
 
     return z_file
+
+
+@pytest.fixture
+def mock_api():
+    """Create a mock API object."""
+    api = Mock()
+    api.issue.return_value = create_mock_issue_response()
+    api.issues_list.return_value = [create_mock_base_issue()]
+    return api
 
 
 @pytest.fixture

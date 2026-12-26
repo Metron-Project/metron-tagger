@@ -11,8 +11,8 @@ from darkseid.validate import SchemaVersion
 
 from metrontagger.duplicates import DuplicateIssue
 from metrontagger.run import Runner, _add_migration_note
+from metrontagger.search import ProcessingConfig
 from metrontagger.settings import MetronTaggerSettings
-from metrontagger.talker import ProcessingConfig
 from tests.fakes import create_cover_page, with_malformed_xml
 
 
