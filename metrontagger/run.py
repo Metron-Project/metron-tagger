@@ -22,7 +22,8 @@ from metrontagger.duplicates import DuplicateIssue, Duplicates, DuplicatesPresen
 from metrontagger.filerenamer import FileRenamer
 from metrontagger.filesorter import FileSorter
 from metrontagger.notes import migration_note
-from metrontagger.talker import ProcessingConfig, Talker
+from metrontagger.search import ProcessingConfig
+from metrontagger.talker import Talker
 from metrontagger.ui import UIPresenter
 
 if TYPE_CHECKING:
